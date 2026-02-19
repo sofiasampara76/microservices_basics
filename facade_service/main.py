@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException
 from contextlib import asynccontextmanager
 from pydantic import BaseModel
 
-# Metrix variables
+# Metrics variables
 metrics = {
     "total_logging_time": 0.0,
     "total_counter_time": 0.0,
@@ -34,8 +34,8 @@ class TransactionModel(BaseModel):
 @app.post("/transaction")
 async def process_transaction(request: TransactionModel):
     trans_id = str(uuid.uuid4())
-    
     start_log = time.time()
+    
     try:
         await http_client.post(LOGGING_URL, json={
             "uuid": trans_id,
@@ -70,7 +70,7 @@ def get_stats():
     count = metrics["request_count"]
     if count == 0:
         return {"msg": "No requests yet"}
-    
+
     return {
         "total_requests": count,
         "avg_logging_latency": metrics["total_logging_time"] / count,
@@ -79,13 +79,28 @@ def get_stats():
     }
 
 @app.get("/user/{user_id}")
-async def get_user_balance(user_id: str):
-    """Get balance for a specific user from counter service"""
+async def get_user_info(user_id: str):
     try:
-        resp = await http_client.get(f"{COUNTER_URL}/{user_id}")
-        return resp.json()
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to get balance: {str(e)}")
+        balance_resp = await http_client.get(f"{COUNTER_URL}/{user_id}")
+        balance_data = balance_resp.json()
+    except:
+        balance_data = {"balance": 0}
+
+    try:
+        logging_resp = await http_client.get(LOGGING_URL)
+        all_transactions = logging_resp.json()
+        user_transactions = {
+            tid: t for tid, t in all_transactions.items() 
+            if t.get("user_id") == user_id
+        }
+    except:
+        user_transactions = {}
+
+    return {
+        "user_id": user_id,
+        "balance": balance_data.get("balance"),
+        "transactions": user_transactions
+    }
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000)

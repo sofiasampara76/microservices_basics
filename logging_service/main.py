@@ -14,7 +14,6 @@ class TransactionRequest(BaseModel):
 
 @app.post("/logging")
 def log_transaction(request: TransactionRequest):
-    # Save the transaction in the in-memory map
     transactions_map[request.uuid] = {"user_id": request.user_id, "amount": request.amount}
     return {"status": "ok"}
 
