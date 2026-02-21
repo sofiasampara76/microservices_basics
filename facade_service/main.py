@@ -62,7 +62,7 @@ async def process_transaction(request: TransactionModel):
     metrics["total_counter_time"] += (end_count - start_count)
     metrics["request_count"] += 1
 
-    return {"status": "ok"}
+    return {"transaction_id": trans_id, "balance": current_balance}
 
 @app.get("/stats")
 def get_stats():
@@ -101,6 +101,15 @@ async def get_user_info(user_id: str):
         "balance": balance_data.get("balance"),
         "transactions": user_transactions
     }
+
+@app.get("/accounts")
+async def get_all_accounts():
+    try:
+        counter_resp = await http_client.get(COUNTER_URL)
+        balances = counter_resp.json()
+        return {"balances": balances}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail="Failed to get balances")
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000)

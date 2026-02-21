@@ -6,6 +6,7 @@ import sys
 FACADE_URL = "http://127.0.0.1:8000/transaction"
 STATS_URL = "http://127.0.0.1:8000/stats"
 GET_BALANCE_URL = "http://127.0.0.1:8000/user"
+ACCOUNTS_URL = "http://127.0.0.1:8000/accounts"
 
 REQUESTS_PER_USER = 2000
 CLIENTS_COUNT = 10
@@ -27,6 +28,35 @@ async def run_scenario_1():
     start_time = time.time()
     await asyncio.gather(*tasks)
     total_time = time.time() - start_time
+
+    print("Checking final balances...")
+    async with httpx.AsyncClient() as client:
+        try:
+            resp = await client.get(ACCOUNTS_URL)
+            data = resp.json()
+            balances = data.get('balances', {})
+
+            expected = REQUESTS_PER_USER
+            all_correct = True
+
+            for i in range(CLIENTS_COUNT):
+                user_id = f"user_{i}"
+                balance = balances.get(user_id, 0)
+                print(f"{user_id}: {balance} (expected: {expected})")
+
+                if balance != expected:
+                    all_correct = False
+                    lost = expected - balance
+                    print(f"ERROR: Lost {lost} transactions!")
+
+            if all_correct:
+                print("\nAll balances are correct!")
+            else:
+                print("\nRACE CONDITION: Some balances are incorrect!")
+
+        except Exception as e:
+            print(f"Error checking balances: {e}")
+
     return total_time
 
 async def run_scenario_2():
@@ -56,7 +86,7 @@ async def run_scenario_2():
 
             print(f"Final balance: {final_bal}")
             print(f"Expected: {expected}")
-            
+
             if final_bal != expected:
                 lost = expected - final_bal
                 print(f"RACE CONDITION: Lost {lost} transactions ({(lost/expected)*100:.2f}%)")
