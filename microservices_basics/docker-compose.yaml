@@ -1,0 +1,73 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:latest
+    container_name: mongodb
+    ports:
+      - "27017:27017"
+
+  hazelcast-1:
+    image: hazelcast/hazelcast:latest
+    container_name: hazelcast-1
+    ports:
+      - "5701:5701"
+
+  hazelcast-2:
+    image: hazelcast/hazelcast:latest
+    container_name: hazelcast-2
+    ports:
+      - "5702:5701"
+
+  hazelcast-3:
+    image: hazelcast/hazelcast:latest
+    container_name: hazelcast-3
+    ports:
+      - "5703:5701"
+
+  facade-service:
+    build: ./facade_service
+    container_name: facade-service
+    ports:
+      - "8000:8000"
+    depends_on:
+      - logging-service-1
+      - logging-service-2
+      - logging-service-3
+      - counter-service
+
+  logging-service-1:
+    build: ./logging_service
+    container_name: logging-service-1
+    environment:
+      - INSTANCE_NAME=logging-service-1
+    depends_on:
+      - hazelcast-1
+      - hazelcast-2
+      - hazelcast-3
+
+  logging-service-2:
+    build: ./logging_service
+    container_name: logging-service-2
+    environment:
+      - INSTANCE_NAME=logging-service-2
+    depends_on:
+      - hazelcast-1
+      - hazelcast-2
+      - hazelcast-3
+
+  logging-service-3:
+    build: ./logging_service
+    container_name: logging-service-3
+    environment:
+      - INSTANCE_NAME=logging-service-3
+    depends_on:
+      - hazelcast-1
+      - hazelcast-2
+      - hazelcast-3
+
+  counter-service:
+    build: ./counter_service
+    container_name: counter-service
+    depends_on:
+      - mongodb
