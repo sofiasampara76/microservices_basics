@@ -3,8 +3,27 @@ import hazelcast
 import os
 from fastapi import FastAPI
 from pydantic import BaseModel
+import httpx
+from contextlib import asynccontextmanager
 
-app = FastAPI()
+instance_name = os.getenv("INSTANCE_NAME", "logging-service")
+CONFIG_SERVER_URL = "http://config-server:8080/register"
+SERVICE_URL = f"http://{instance_name}:8001/logging"
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    async with httpx.AsyncClient() as client:
+        try:
+            await client.post(CONFIG_SERVER_URL, json={
+                "service_name": "logging-service",
+                "url": SERVICE_URL
+            })
+            print(f"[{instance_name}] Successfully registered on config-server")
+        except Exception as e:
+            print(f"[{instance_name}] Failed to register on config-server: {e}")
+    yield
+
+app = FastAPI(lifespan=lifespan)
 
 client = hazelcast.HazelcastClient(
     cluster_name="dev",

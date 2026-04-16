@@ -25,16 +25,26 @@ services:
     ports:
       - "5703:5701"
 
+  config-server:
+    build: ./config_service
+    container_name: config-server
+    ports:
+      - "8080:8080"
+
   facade-service:
     build: ./facade_service
     container_name: facade-service
     ports:
       - "8000:8000"
     depends_on:
+      - config-server
       - logging-service-1
       - logging-service-2
       - logging-service-3
       - counter-service
+      - hazelcast-1
+      - hazelcast-2
+      - hazelcast-3
 
   logging-service-1:
     build: ./logging_service
@@ -42,6 +52,7 @@ services:
     environment:
       - INSTANCE_NAME=logging-service-1
     depends_on:
+      - config-server
       - hazelcast-1
       - hazelcast-2
       - hazelcast-3
@@ -52,6 +63,7 @@ services:
     environment:
       - INSTANCE_NAME=logging-service-2
     depends_on:
+      - config-server
       - hazelcast-1
       - hazelcast-2
       - hazelcast-3
@@ -62,6 +74,7 @@ services:
     environment:
       - INSTANCE_NAME=logging-service-3
     depends_on:
+      - config-server
       - hazelcast-1
       - hazelcast-2
       - hazelcast-3
@@ -71,3 +84,7 @@ services:
     container_name: counter-service
     depends_on:
       - mongodb
+      - config-server
+      - hazelcast-1
+      - hazelcast-2
+      - hazelcast-3

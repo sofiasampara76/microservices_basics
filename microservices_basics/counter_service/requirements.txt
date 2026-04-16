@@ -2,3 +2,5 @@ fastapi
 uvicorn
 pymongo
 pydantic
+httpx
+hazelcast-python-client
