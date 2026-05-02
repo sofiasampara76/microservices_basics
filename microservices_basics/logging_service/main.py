@@ -3,39 +3,17 @@ import hazelcast
 import os
 from fastapi import FastAPI
 from pydantic import BaseModel
-import httpx
-from contextlib import asynccontextmanager
 
-instance_name = os.getenv("INSTANCE_NAME", "logging-service")
-CONFIG_SERVER_URL = "http://config-server:8080/register"
-SERVICE_URL = f"http://{instance_name}:8001/logging"
+HAZELCAST_MEMBERS = os.getenv("HAZELCAST_MEMBERS", "hazelcast:5701").split(",")
+instance_name = os.getenv("HOSTNAME", "logging-service") 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    async with httpx.AsyncClient() as client:
-        try:
-            await client.post(CONFIG_SERVER_URL, json={
-                "service_name": "logging-service",
-                "url": SERVICE_URL
-            })
-            print(f"[{instance_name}] Successfully registered on config-server")
-        except Exception as e:
-            print(f"[{instance_name}] Failed to register on config-server: {e}")
-    yield
-
-app = FastAPI(lifespan=lifespan)
+app = FastAPI()
 
 client = hazelcast.HazelcastClient(
     cluster_name="dev",
-    cluster_members=[
-        "hazelcast-1:5701",
-        "hazelcast-2:5701",
-        "hazelcast-3:5701"
-    ]
+    cluster_members=HAZELCAST_MEMBERS
 )
-
 transactions_map = client.get_map("transactions").blocking()
-instance_name = os.getenv("INSTANCE_NAME", "logging-service")
 
 class TransactionRequest(BaseModel):
     uuid: str
@@ -46,7 +24,7 @@ class TransactionRequest(BaseModel):
 def log_transaction(request: TransactionRequest):
     print(f"[{instance_name}] Received POST request for UUID: {request.uuid}")
     transactions_map.put(request.uuid, {"user_id": request.user_id, "amount": request.amount})
-    return {"status": "ok"}
+    return {"status": "ok", "processed_by": instance_name}
 
 @app.get("/logging")
 def get_all_transactions():

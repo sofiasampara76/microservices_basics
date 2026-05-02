@@ -4,30 +4,28 @@ import hazelcast
 import json
 import threading
 import time
+import os
 from fastapi import FastAPI
 from pydantic import BaseModel
 from pymongo import MongoClient
 from contextlib import asynccontextmanager
 
-CONFIG_SERVER_URL = "http://config-server:8080/register"
-SERVICE_URL = "http://counter-service:8002/counter"
+MONGO_URL = os.getenv("MONGO_URL", "mongodb://mongodb:27017/")
+HAZELCAST_MEMBERS = os.getenv("HAZELCAST_MEMBERS", "hazelcast:5701").split(",")
+QUEUE_NAME = os.getenv("QUEUE_NAME", "counter-queue")
 
-client = MongoClient("mongodb://mongodb:27017/")
+client = MongoClient(MONGO_URL)
 db = client["microservices_db"]
 balances_col = db["balances"]
 
 hz_client = hazelcast.HazelcastClient(
     cluster_name="dev",
-    cluster_members=[
-        "hazelcast-1:5701",
-        "hazelcast-2:5701",
-        "hazelcast-3:5701"
-    ]
+    cluster_members=HAZELCAST_MEMBERS
 )
-counter_queue = hz_client.get_queue("counter-queue").blocking()
+counter_queue = hz_client.get_queue(QUEUE_NAME).blocking()
 
 def queue_listener():
-    print("Started listening to counter-queue...")
+    print(f"Started listening to {QUEUE_NAME}...")
     while True:
         try:
             message_str = counter_queue.take()
@@ -44,24 +42,12 @@ def queue_listener():
                 print(f"Processed message from queue: user_id={user_id}, amount={amount}")
         except Exception as e:
             print(f"Error processing message from queue: {e}")
-            time.sleep(1) # Затримка перед наступною спробою у разі помилки
+            time.sleep(1)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with httpx.AsyncClient() as client:
-        try:
-            await client.post(CONFIG_SERVER_URL, json={
-                "service_name": "counter-service",
-                "url": SERVICE_URL
-            })
-            print("Successfully registered counter-service on config-server")
-        except Exception as e:
-            print(f"Failed to register counter-service: {e}")
-            
-    # Запуск фонового потоку для читання черги
     listener_thread = threading.Thread(target=queue_listener, daemon=True)
     listener_thread.start()
-    
     yield
 
 app = FastAPI(lifespan=lifespan)

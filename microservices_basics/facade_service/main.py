@@ -1,26 +1,26 @@
 import uuid
 import time
-import random
 import uvicorn
 import httpx
+import os
 from fastapi import FastAPI, HTTPException
 from contextlib import asynccontextmanager
 from pydantic import BaseModel
 import hazelcast
 import json
 
+# Конфігурація з середовища K8s
+HAZELCAST_MEMBERS = os.getenv("HAZELCAST_MEMBERS", "hazelcast:5701").split(",")
+QUEUE_NAME = os.getenv("QUEUE_NAME", "counter-queue")
+LOGGING_SERVICE_URL = os.getenv("LOGGING_SERVICE_URL", "http://logging-service:8001/logging")
+COUNTER_SERVICE_URL = os.getenv("COUNTER_SERVICE_URL", "http://counter-service:8002/counter")
 
 hz_client = hazelcast.HazelcastClient(
     cluster_name="dev",
-    cluster_members=[
-        "hazelcast-1:5701",
-        "hazelcast-2:5701",
-        "hazelcast-3:5701"
-    ]
+    cluster_members=HAZELCAST_MEMBERS
 )
-counter_queue = hz_client.get_queue("counter-queue").blocking()
+counter_queue = hz_client.get_queue(QUEUE_NAME).blocking()
 
-# Metrics variables
 metrics = {
     "total_logging_time": 0.0,
     "total_counter_time": 0.0,
@@ -38,64 +38,20 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
-# Список внутрішніх адрес екземплярів logging-service у мережі Docker
-# LOGGING_NODES = [
-#     "http://logging-service-1:8001/logging",
-#     "http://logging-service-2:8001/logging",
-#     "http://logging-service-3:8001/logging"
-# ]
-COUNTER_URL = "http://counter-service:8002/counter"
-CONFIG_SERVER_COUNTER_URL = "http://config-server:8080/services/counter-service"
-
 class TransactionModel(BaseModel):
     user_id: str
     amount: int
 
-CONFIG_SERVER_GET_URL = "http://config-server:8080/services/logging-service"
-
-async def get_logging_nodes():
-    """Gets the list of available logging nodes from the config server."""
-    try:
-        response = await http_client.get(CONFIG_SERVER_GET_URL, timeout=2.0)
-        response.raise_for_status()
-        return response.json().get("urls", [])
-    except Exception as e:
-        print(f"Failed to fetch logging nodes from config-server: {e}")
-        return []
-
-async def get_counter_url():
-    """Gets the URL of the counter-service from the config server."""
-    try:
-        response = await http_client.get(CONFIG_SERVER_COUNTER_URL, timeout=2.0)
-        response.raise_for_status()
-        urls = response.json().get("urls", [])
-        if urls:
-            return urls[0] # Беремо першу доступну адресу
-    except Exception as e:
-        print(f"Failed to fetch counter-service URL: {e}")
-    return "http://counter-service:8002/counter" # Fallback
-
+# Ця функція тепер дуже проста, бо балансування робить сам K8s
 async def request_logging_service(method: str, json_data=None):
-    """Gets the list of available logging nodes from the config server, 
-    randomly selects one, and makes a request."""
-    nodes = await get_logging_nodes()
-    
-    if not nodes:
-        raise HTTPException(status_code=503, detail="No logging services found in registry")
-        
-    random.shuffle(nodes)
-    
-    for node_url in nodes:
-        try:
-            if method == "POST":
-                return await http_client.post(node_url, json=json_data, timeout=2.0)
-            if method == "GET":
-                return await http_client.get(node_url, timeout=2.0)
-        except Exception as e:
-            print(f"Node {node_url} is down or slow. Trying next... Error: {e}")
-            continue
-
-    raise HTTPException(status_code=503, detail="All logging services are currently unavailable")
+    try:
+        if method == "POST":
+            return await http_client.post(LOGGING_SERVICE_URL, json=json_data, timeout=5.0)
+        if method == "GET":
+            return await http_client.get(LOGGING_SERVICE_URL, timeout=5.0)
+    except Exception as e:
+        print(f"Logging service request failed: {e}")
+        raise HTTPException(status_code=503, detail="Logging service unavailable")
 
 @app.post("/transaction")
 async def process_transaction(request: TransactionModel):
@@ -153,7 +109,7 @@ def get_stats():
 @app.get("/user/{user_id}")
 async def get_user_info(user_id: str):
     try:
-        balance_resp = await http_client.get(f"{COUNTER_URL}/{user_id}")
+        balance_resp = await http_client.get(f"{COUNTER_SERVICE_URL}/{user_id}")
         balance_data = balance_resp.json()
     except Exception:
         balance_data = {"balance": 0}
@@ -177,7 +133,7 @@ async def get_user_info(user_id: str):
 @app.get("/accounts")
 async def get_all_accounts():
     try:
-        counter_resp = await http_client.get(COUNTER_URL)
+        counter_resp = await http_client.get(COUNTER_SERVICE_URL)
         balances = counter_resp.json()
         return {"balances": balances}
     except Exception:
